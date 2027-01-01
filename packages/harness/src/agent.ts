@@ -24,6 +24,7 @@ export interface PulsarAgentOptions {
 	maxTokens?: number;
 	tools?: Tool[];
 	maxStepsPerTurn?: number;
+	contextWindow?: number;
 	initialEntries?: ChatEntry[];
 	initialInbox?: InboxItem[];
 	onPersist?: (snapshot: SessionSnapshot) => void;
@@ -62,6 +63,7 @@ export class PulsarAgent {
 	private maxTokens?: number;
 	private tools: Map<string, Tool> = new Map();
 	private readonly maxStepsPerTurn: number;
+	private contextWindow: number;
 	private readonly onPersist?: (snapshot: SessionSnapshot) => void;
 
 	private entries: ChatEntry[];
@@ -76,7 +78,9 @@ export class PulsarAgent {
 	private executingToolCallId: string | null = null;
 	private cutAfterTools = false;
 	private isCompacting = false;
+	private lastPromptTokens = 0;
 	private activeTurnPromise: Promise<void> | null = null;
+	private readonly seenRequestIds = new Map<string, { expiresAt: number; result: unknown }>();
 
 	constructor(options: PulsarAgentOptions) {
 		this.id = options.id ?? `sess-${randomUUID().slice(0, 8)}`;
@@ -89,6 +93,8 @@ export class PulsarAgent {
 		this.temperature = options.temperature;
 		this.maxTokens = options.maxTokens;
 		this.maxStepsPerTurn = options.maxStepsPerTurn ?? 16;
+		this.contextWindow =
+			options.contextWindow ?? (Number(process.env.PULSAR_CONTEXT_WINDOW) || 524288);
 		this.onPersist = options.onPersist;
 		this.entries = options.initialEntries ? structuredClone(options.initialEntries) : [];
 		this.inbox = new DurableInbox(options.initialInbox ?? []);
@@ -153,23 +159,56 @@ export class PulsarAgent {
 		}
 	}
 
+	private checkIdempotency<T>(requestId?: string): { hit: true; value: T } | { hit: false } {
+		if (!requestId) return { hit: false };
+		const now = Date.now();
+		for (const [key, entry] of this.seenRequestIds) {
+			if (entry.expiresAt <= now) this.seenRequestIds.delete(key);
+		}
+		const existing = this.seenRequestIds.get(requestId);
+		if (existing && existing.expiresAt > now) {
+			return { hit: true, value: existing.result as T };
+		}
+		return { hit: false };
+	}
+
+	private recordIdempotency(requestId: string | undefined, result: unknown): void {
+		if (!requestId) return;
+		this.seenRequestIds.set(requestId, {
+			expiresAt: Date.now() + 10 * 60 * 1000,
+			result
+		});
+	}
+
 	/**
 	 * Send a normal user prompt when idle.
 	 * If a turn is already running, falls back to queueing as `next-turn`.
 	 */
-	prompt(content: string): { accepted: true; mode: 'started' | 'queued'; inboxItem?: InboxItem } {
+	prompt(
+		content: string,
+		requestId?: string
+	): { accepted: true; mode: 'started' | 'queued'; inboxItem?: InboxItem } {
+		const cached = this.checkIdempotency<{ accepted: true; mode: 'started' | 'queued'; inboxItem?: InboxItem }>(
+			requestId
+		);
+		if (cached.hit) return cached.value;
+
 		const trimmed = content.trim();
 		if (!trimmed) {
 			throw new Error('Prompt content cannot be empty');
 		}
 
+		let result: { accepted: true; mode: 'started' | 'queued'; inboxItem?: InboxItem };
 		if (this.running) {
 			const item = this.queue(trimmed);
-			return { accepted: true, inboxItem: item, mode: 'queued' };
+			result = { accepted: true, inboxItem: item, mode: 'queued' };
+		} else {
+			this.startTurn(trimmed);
+			result = { accepted: true, mode: 'started' };
 		}
 
-		this.startTurn(trimmed);
-		return { accepted: true, mode: 'started' };
+		this.recordIdempotency(requestId, result);
+		return result;
 	}
 
 	/**
@@ -182,6 +221,11 @@ export class PulsarAgent {
 	 * If idle, starts a normal turn immediately.
 	 */
 	steer(content: string, options: SteerOptions = {}): { mode: 'started' | 'steered'; inboxItem?: InboxItem } {
+		const cached = this.checkIdempotency<{ mode: 'started' | 'steered'; inboxItem?: InboxItem }>(
+			options.requestId
+		);
+		if (cached.hit) return cached.value;
+
 		const trimmed = content.trim();
 		if (!trimmed) {
 			throw new Error('Steer content cannot be empty');
@@ -189,7 +233,9 @@ export class PulsarAgent {
 
 		if (!this.running) {
 			this.startTurn(trimmed);
-			return { mode: 'started' };
+			const result = { mode: 'started' as const };
+			this.recordIdempotency(options.requestId, result);
+			return result;
 		}
 
 		const delivery = options.delivery ?? 'boundary';
@@ -203,7 +249,9 @@ export class PulsarAgent {
 			this.triggerCut(waitForTools, protectCompaction);
 		}
 
-		return { inboxItem: item, mode: 'steered' };
+		const result = { inboxItem: item, mode: 'steered' as const };
+		this.recordIdempotency(options.requestId, result);
+		return result;
 	}
 
 	/**
@@ -211,7 +259,10 @@ export class PulsarAgent {
 	 * Fires automatically in FIFO order once the active turn completes cleanly.
 	 * If idle, starts a normal turn immediately.
 	 */
-	queue(content: string): InboxItem | undefined {
+	queue(content: string, requestId?: string): InboxItem | undefined {
+		const cached = this.checkIdempotency<InboxItem | undefined>(requestId);
+		if (cached.hit) return cached.value;
+
 		const trimmed = content.trim();
 		if (!trimmed) {
 			throw new Error('Queued content cannot be empty');
@@ -219,11 +270,13 @@ export class PulsarAgent {
 
 		if (!this.running) {
 			this.startTurn(trimmed);
+			this.recordIdempotency(requestId, undefined);
 			return undefined;
 		}
 
 		const item = this.inbox.push('next-turn', trimmed, 'boundary');
 		this.emitInbox();
+		this.recordIdempotency(requestId, item);
 		return item;
 	}
 
@@ -402,6 +455,18 @@ export class PulsarAgent {
 					break;
 				}
 
+				// Run automatic context compaction if prompt_n exceeded 80% of contextWindow.
+				// Compaction uses `turnSignal` (never aborted by Live Steer `cut`); any steers arriving
+				// during compaction remain in `next-step` and are claimed immediately after.
+				if (this.lastPromptTokens > 0.8 * this.contextWindow) {
+					await this.maybeCompact(turn, turnSignal);
+					if (turnSignal.aborted) {
+						finalStatus = 'stopped';
+						break;
+					}
+					this.claimAndInjectSteers(turn);
+				}
+
 				// Create an attempt-level AbortController linked to turnSignal.
 				const attemptController = new AbortController();
 				this.attemptController = attemptController;
@@ -474,6 +539,9 @@ export class PulsarAgent {
 							completedToolCalls = event.toolCalls;
 						} else if (event.type === 'timings') {
 							lastTimings = event.timings;
+							if (typeof event.timings.prompt_n === 'number') {
+								this.lastPromptTokens = event.timings.prompt_n;
+							}
 						}
 					}
 
@@ -669,6 +737,85 @@ export class PulsarAgent {
 
 		this.touch();
 		return claimed.length;
+	}
+
+	/**
+	 * Automatic context compaction when `lastPromptTokens > 0.8 * contextWindow`.
+	 * Summarizes all non-system messages except the last 6 using the same model,
+	 * replaces history with `[system?, summary, ...last6]`, and never aborts on Live Steer `cut`.
+	 */
+	private async maybeCompact(
+		activeTurn: Extract<ChatEntry, { role: 'assistant' }>,
+		turnSignal: AbortSignal
+	): Promise<void> {
+		const allMessages = this.buildApiMessages();
+		const systemMsg = allMessages[0]?.role === 'system' ? allMessages[0] : null;
+		const bodyMessages = systemMsg ? allMessages.slice(1) : allMessages;
+
+		// Only compact if there are more than 6 non-system messages
+		if (bodyMessages.length <= 6) {
+			this.lastPromptTokens = 0;
+			return;
+		}
+
+		const toSummarize = bodyMessages.slice(0, -6);
+		const keptTail = bodyMessages.slice(-6);
+
+		this.isCompacting = true;
+		this.emit({
+			contextWindow: this.contextWindow,
+			promptTokens: this.lastPromptTokens,
+			type: 'compaction_start'
+		});
+
+		let summary = '';
+		try {
+			const compactionRequest: ApiMessage[] = [
+				...toSummarize,
+				{
+					content:
+						'Summarize the conversation above concisely, preserving key facts, decisions, tool results, and user preferences.',
+					role: 'user'
+				}
+			];
+
+			for await (const event of this.modelClient.stream({
+				maxTokens: 512,
+				messages: compactionRequest,
+				model: this.model,
+				signal: turnSignal,
+				temperature: 0.2
+			})) {
+				if (turnSignal.aborted) return;
+				if (event.type === 'text') {
+					summary += event.delta;
+				}
+			}
+
+			if (turnSignal.aborted) return;
+
+			const compactedHistory: ApiMessage[] = [];
+			if (systemMsg) compactedHistory.push(systemMsg);
+			compactedHistory.push({
+				content: `[Conversation summary]\n${summary.trim() || 'Earlier conversation compacted.'}`,
+				role: 'assistant'
+			});
+			compactedHistory.push(...keptTail);
+
+			this.baseHistory = compactedHistory;
+			// Keep only the active turn in entries so future buildApiMessages() uses compacted baseHistory + activeTurn
+			this.entries = [activeTurn];
+			this.lastPromptTokens = 0;
+			this.touch();
+
+			this.emit({
+				keptMessages: keptTail.length,
+				summary: summary.trim(),
+				type: 'compaction_end'
+			});
+		} finally {
+			this.isCompacting = false;
+		}
 	}
 
 	/**

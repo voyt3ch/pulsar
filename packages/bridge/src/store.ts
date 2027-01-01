@@ -1,4 +1,4 @@
-import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { SessionSnapshot } from '@pulsar/harness';
 
@@ -46,7 +46,10 @@ export class FileSessionStore implements SessionStore {
 	save(snapshot: SessionSnapshot): void {
 		const safeId = snapshot.id.replace(/[^a-zA-Z0-9_-]/g, '');
 		if (!safeId) return;
-		writeFileSync(join(this.sessionsDir, `${safeId}.json`), JSON.stringify(snapshot, null, 2), 'utf8');
+		const targetPath = join(this.sessionsDir, `${safeId}.json`);
+		const tmpPath = join(this.sessionsDir, `${safeId}.json.tmp`);
+		writeFileSync(tmpPath, JSON.stringify(snapshot, null, 2), 'utf8');
+		renameSync(tmpPath, targetPath);
 	}
 
 	delete(id: string): void {

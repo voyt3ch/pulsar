@@ -10,6 +10,7 @@
 	"scripts": {
 		"setup": "npm install && npm --prefix ui/apps/chat install",
 		"dev": "npm run build -w @pulsar/harness && concurrently -n bridge,web -c cyan,magenta \"npm run dev -w @pulsar/bridge\" \"npm --prefix ui/apps/chat run dev:pulsar\"",
+		"dev:prod": "npm run build -w @pulsar/harness && concurrently -n bridge,static -c cyan,green \"npm run dev -w @pulsar/bridge\" \"tsx packages/bridge/src/static-server.ts\"",
 		"dev:bridge": "npm run build -w @pulsar/harness && npm run dev -w @pulsar/bridge",
 		"dev:web": "npm --prefix ui/apps/chat run dev:pulsar",
 		"build": "npm run build -w @pulsar/harness && npm run build -w @pulsar/bridge && npm --prefix ui/apps/chat run build",

@@ -114,6 +114,7 @@ export interface SteerOptions {
 	delivery?: SteerDelivery;
 	waitForTools?: boolean;
 	protectCompaction?: boolean;
+	requestId?: string;
 }
 
 export interface SessionSnapshot {
@@ -132,7 +133,13 @@ export type HarnessEvent =
 	| { type: 'user_message'; entry: Extract<ChatEntry, { role: 'user' }> }
 	| { type: 'turn_start'; turnId: string; entry: Extract<ChatEntry, { role: 'assistant' }> }
 	| { type: 'segment_delta'; turnId: string; segmentId: string; kind: 'text' | 'reasoning'; delta: string }
+	| {
+			type: 'segment_delta_batch';
+			deltas: Array<{ turnId: string; segmentId: string; kind: 'text' | 'reasoning'; delta: string }>;
+	  }
 	| { type: 'segment_upsert'; turnId: string; segment: TurnSegment }
 	| { type: 'steer_applied'; turnId: string; segment: Extract<TurnSegment, { type: 'steer' }> }
 	| { type: 'inbox_updated'; inbox: InboxItem[] }
+	| { type: 'compaction_start'; promptTokens: number; contextWindow: number }
+	| { type: 'compaction_end'; summary: string; keptMessages: number }
 	| { type: 'turn_end'; turnId: string; status: 'done' | 'stopped' | 'error'; timings?: Timings; error?: string };

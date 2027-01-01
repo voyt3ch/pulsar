@@ -11,9 +11,10 @@ if (isDirectRun) {
 	const host = process.env.HOST ?? '127.0.0.1';
 	const dataDir = resolve(process.env.PULSAR_DATA_DIR ?? '.pulsar');
 	const llamaServerUrl = process.env.LLAMA_SERVER_URL ?? 'http://127.0.0.1:8080';
+	const enableTools = process.env.PULSAR_ENABLE_TOOLS === '1' || process.env.PULSAR_ENABLE_TOOLS === 'true';
 
 	createBridgeServer({
-		config: { llamaServerUrl },
+		config: { enableTools, llamaServerUrl },
 		dataDir,
 		host,
 		port
@@ -21,6 +22,7 @@ if (isDirectRun) {
 		.then((bridge) => {
 			console.log(`[pulsar-bridge] listening on ${bridge.url}`);
 			console.log(`[pulsar-bridge] llama-server target: ${llamaServerUrl}`);
+			console.log(`[pulsar-bridge] demo tools: ${enableTools ? 'enabled' : 'disabled (set PULSAR_ENABLE_TOOLS=1 to enable)'}`);
 			console.log(`[pulsar-bridge] session store: ${dataDir}`);
 		})
 		.catch((err) => {

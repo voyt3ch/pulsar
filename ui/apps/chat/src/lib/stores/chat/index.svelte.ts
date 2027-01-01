@@ -1568,14 +1568,14 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 				},
 				{
 					onChunk: streamCallbacks.onChunk,
-					onComplete: async (finalContent, reasoningContent, timings) => {
-						const content = streamedContent || finalContent || '';
+					onComplete: async (finalContent, reasoningContent, timings, toolCalls) => {
+						const content = finalContent !== undefined ? finalContent : streamedContent || '';
 						const reasoning = streamedReasoningContent || reasoningContent;
 						const updateData: Record<string, unknown> = {
 							content,
 							reasoningContent: reasoning || undefined,
 							timings,
-							toolCalls: ''
+							...(toolCalls ? { toolCalls } : {})
 						};
 
 						if (resolvedModel && !modelPersisted) updateData.model = resolvedModel;
@@ -1585,7 +1585,7 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 						const uiUpdate: Partial<DatabaseMessage> = {
 							content,
 							reasoningContent: reasoning || undefined,
-							toolCalls: ''
+							...(toolCalls ? { toolCalls } : {})
 						};
 						if (timings) uiUpdate.timings = timings;
 						if (resolvedModel) uiUpdate.model = resolvedModel;

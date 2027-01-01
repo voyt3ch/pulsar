@@ -284,4 +284,144 @@ describe('PulsarAgent', () => {
 			expect(assistantMsg.reasoning_content).toBe('Thinking deeply about this...');
 		}
 	});
+
+	it('compacts history when prompt_n > 0.8 * contextWindow, holds steer during compaction, and includes summary in buildApiMessages()', async () => {
+		const emittedEvents: string[] = [];
+		let callNum = 0;
+
+		const mockClient: ModelClient = {
+			async *stream({ messages, signal }): AsyncIterable<ModelStreamEvent> {
+				callNum++;
+				const lastMsg = messages[messages.length - 1];
+				const isSummaryCall =
+					lastMsg.role === 'user' && lastMsg.content.includes('Summarize the conversation above');
+
+				if (isSummaryCall) {
+					// Slow compaction stream — live steer arrives mid-compaction and MUST NOT abort it
+					await sleep(50, signal);
+					expect(signal.aborted).toBe(false);
+					yield { delta: 'User discussed apples and bananas.', type: 'text' };
+					yield { reason: 'stop', type: 'finish' };
+					return;
+				}
+
+				// Report high prompt_n (> 80% of 100) to trigger compaction on next turn
+				yield { timings: { prompt_n: 90 }, type: 'timings' };
+				yield { delta: `Reply #${callNum}`, type: 'text' };
+				yield { reason: 'stop', type: 'finish' };
+			}
+		};
+
+		const agent = new PulsarAgent({
+			contextWindow: 100,
+			modelClient: mockClient,
+			systemPrompt: 'Be concise.'
+		});
+		agent.subscribe((e) => emittedEvents.push(e.type));
+
+		// Build > 6 non-system messages (4 turns = 8 messages)
+		for (let i = 1; i <= 4; i++) {
+			agent.prompt(`Message ${i}`);
+			await agent.waitUntilIdle();
+		}
+
+		// Turn 5 triggers compaction at the start of the turn; send a live steer during compaction
+		agent.prompt('Message 5');
+		await sleep(15);
+		agent.steer('Held steer during compaction', { delivery: 'cut', protectCompaction: true });
+		await agent.waitUntilIdle();
+
+		expect(emittedEvents).toContain('compaction_start');
+		expect(emittedEvents).toContain('compaction_end');
+
+		const apiMsgs = agent.buildApiMessages();
+		expect(apiMsgs[0].role).toBe('system');
+		expect(apiMsgs[1].role).toBe('assistant');
+		if (apiMsgs[1].role === 'assistant') {
+			expect(apiMsgs[1].content).toContain('[Conversation summary]');
+			expect(apiMsgs[1].content).toContain('User discussed apples and bananas.');
+		}
+		// Held steer was claimed and applied inside the turn right after compaction
+		expect(apiMsgs.some((m) => m.role === 'user' && m.content === 'Held steer during compaction')).toBe(true);
+	});
+
+	it('preserves tool_calls and tool results across a two-turn get_time conversation', async () => {
+		const seenRequests: ApiMessage[][] = [];
+		const { createBuiltinTools } = await import('../src/tools.js');
+
+		const mockClient: ModelClient = {
+			async *stream({ messages }): AsyncIterable<ModelStreamEvent> {
+				seenRequests.push(structuredClone(messages));
+				const hasToolResult = messages.some((m) => m.role === 'tool');
+				const lastUser = [...messages].reverse().find((m) => m.role === 'user')?.content ?? '';
+
+				if (!hasToolResult) {
+					yield {
+						toolCalls: [{ function: { arguments: '{}', name: 'get_time' }, id: 'call_time_1', type: 'function' }],
+						type: 'tool_calls'
+					};
+					yield { reason: 'tool_calls', type: 'finish' };
+					return;
+				}
+				if (lastUser.includes('what did it return')) {
+					const toolMsg = messages.find((m) => m.role === 'tool');
+					yield { delta: `It returned: ${toolMsg?.content}`, type: 'text' };
+					yield { reason: 'stop', type: 'finish' };
+					return;
+				}
+				yield { delta: 'Checked the clock.', type: 'text' };
+				yield { reason: 'stop', type: 'finish' };
+			}
+		};
+
+		const agent = new PulsarAgent({ modelClient: mockClient, tools: createBuiltinTools() });
+		agent.prompt('What time is it?');
+		await agent.waitUntilIdle();
+
+		agent.prompt('what did it return?');
+		await agent.waitUntilIdle();
+
+		// Turn 2 request must contain the assistant tool_calls and tool result from Turn 1
+		const turn2Req = seenRequests[seenRequests.length - 1];
+		expect(turn2Req.some((m) => m.role === 'assistant' && Boolean(m.tool_calls?.length))).toBe(true);
+		expect(turn2Req.some((m) => m.role === 'tool' && m.tool_call_id === 'call_time_1')).toBe(true);
+	});
+
+	it('preserves byte-identical prefix up to the cut so llama-server KV cache hits (cache_n > 0)', async () => {
+		const seenRequests: ApiMessage[][] = [];
+
+		const mockClient: ModelClient = {
+			async *stream({ messages, signal }): AsyncIterable<ModelStreamEvent> {
+				seenRequests.push(structuredClone(messages));
+				if (seenRequests.length === 1) {
+					yield { delta: 'Prefix ', type: 'text' };
+					await sleep(50, signal);
+					if (signal.aborted) return;
+					yield { delta: 'unreachable', type: 'text' };
+					yield { reason: 'stop', type: 'finish' };
+					return;
+				}
+				// Verify prefix messages before the cut are byte-identical
+				const req1Prefix = JSON.stringify(seenRequests[0]);
+				const req2Prefix = JSON.stringify(messages.slice(0, seenRequests[0].length));
+				const cacheN = req1Prefix === req2Prefix ? 24 : 0;
+				yield { delta: 'Fast cached continuation!', type: 'text' };
+				yield { timings: { cache_n: cacheN, predicted_n: 4, prompt_n: 30 }, type: 'timings' };
+				yield { reason: 'stop', type: 'finish' };
+			}
+		};
+
+		const agent = new PulsarAgent({ modelClient: mockClient, systemPrompt: 'System prompt' });
+		agent.prompt('Start story');
+		await sleep(15);
+		agent.steer('Make it sci-fi', { delivery: 'cut' });
+		await agent.waitUntilIdle();
+
+		expect(seenRequests).toHaveLength(2);
+		expect(JSON.stringify(seenRequests[1].slice(0, seenRequests[0].length))).toBe(
+			JSON.stringify(seenRequests[0])
+		);
+		const lastEntry = agent.snapshot().entries[1];
+		expect(lastEntry.role === 'assistant' && (lastEntry.timings?.cache_n ?? 0)).toBeGreaterThan(0);
+	});
 });

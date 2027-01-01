@@ -62,13 +62,35 @@ function writeSseEvent(res: ServerResponse, event: HarnessEvent): void {
 }
 
 export async function createBridgeServer(options: BridgeServerOptions = {}): Promise<BridgeInstance> {
+	const envTools = process.env.PULSAR_ENABLE_TOOLS === '1' || process.env.PULSAR_ENABLE_TOOLS === 'true';
 	const config: BridgeConfig = {
 		apiKey: options.config?.apiKey ?? process.env.LLAMA_API_KEY,
-		enableTools: options.config?.enableTools ?? false,
+		enableTools: options.config?.enableTools ?? envTools,
 		llamaServerUrl: options.config?.llamaServerUrl ?? process.env.LLAMA_SERVER_URL ?? 'http://127.0.0.1:8080',
 		model: options.config?.model ?? process.env.LLAMA_MODEL,
 		systemPrompt: options.config?.systemPrompt ?? '',
 		temperature: options.config?.temperature
+	};
+
+	const idempotencyCache = new Map<string, { expiresAt: number; payload: unknown }>();
+	const IDEMPOTENCY_TTL_MS = 10 * 60 * 1000;
+
+	const getCachedIdempotent = (key: string | undefined): { hit: true; payload: unknown } | { hit: false } => {
+		if (!key) return { hit: false };
+		const now = Date.now();
+		for (const [k, v] of idempotencyCache) {
+			if (v.expiresAt <= now) idempotencyCache.delete(k);
+		}
+		const found = idempotencyCache.get(key);
+		if (found && found.expiresAt > now) {
+			return { hit: true, payload: found.payload };
+		}
+		return { hit: false };
+	};
+
+	const setCachedIdempotent = (key: string | undefined, payload: unknown): void => {
+		if (!key) return;
+		idempotencyCache.set(key, { expiresAt: Date.now() + IDEMPOTENCY_TTL_MS, payload });
 	};
 
 	const store: SessionStore =
@@ -313,7 +335,7 @@ export async function createBridgeServer(options: BridgeServerOptions = {}): Pro
 					return;
 				}
 
-				// GET /api/sessions/:id/events (SSE)
+				// GET /api/sessions/:id/events (SSE with 16ms / 4-token delta coalescing)
 				if (method === 'GET' && subPath === 'events') {
 					res.writeHead(200, {
 						'Access-Control-Allow-Origin': '*',
@@ -324,22 +346,78 @@ export async function createBridgeServer(options: BridgeServerOptions = {}): Pro
 					res.flushHeaders?.();
 					sseConnections.add(res);
 
+					type DeltaItem = { turnId: string; segmentId: string; kind: 'text' | 'reasoning'; delta: string };
+					let deltaBuffer: DeltaItem[] = [];
+					let deltaCount = 0;
+					let flushTimer: ReturnType<typeof setTimeout> | null = null;
+
+					const flushDeltas = () => {
+						if (flushTimer) {
+							clearTimeout(flushTimer);
+							flushTimer = null;
+						}
+						if (deltaBuffer.length === 0 || res.writableEnded) {
+							deltaBuffer = [];
+							deltaCount = 0;
+							return;
+						}
+						const batch = deltaBuffer;
+						deltaBuffer = [];
+						deltaCount = 0;
+
+						if (batch.length === 1) {
+							writeSseEvent(res, { ...batch[0], type: 'segment_delta' });
+						} else {
+							writeSseEvent(res, { deltas: batch, type: 'segment_delta_batch' });
+						}
+					};
+
 					// Immediately push full session snapshot so reloads reattach cleanly
 					writeSseEvent(res, { snapshot: agent.snapshot(), type: 'snapshot' });
 
 					const unsubscribe = agent.subscribe((event) => {
-						if (!res.writableEnded) {
-							writeSseEvent(res, event);
+						if (res.writableEnded) return;
+
+						if (event.type === 'segment_delta') {
+							const last = deltaBuffer[deltaBuffer.length - 1];
+							if (
+								last &&
+								last.turnId === event.turnId &&
+								last.segmentId === event.segmentId &&
+								last.kind === event.kind
+							) {
+								last.delta += event.delta;
+							} else {
+								deltaBuffer.push({
+									delta: event.delta,
+									kind: event.kind,
+									segmentId: event.segmentId,
+									turnId: event.turnId
+								});
+							}
+							deltaCount++;
+
+							if (deltaCount >= 4) {
+								flushDeltas();
+							} else if (!flushTimer) {
+								flushTimer = setTimeout(flushDeltas, 16);
+							}
+							return;
 						}
+
+						// Control events always drain buffered deltas first, then emit immediately
+						flushDeltas();
+						writeSseEvent(res, event);
 					});
 
 					const heartbeat = setInterval(() => {
 						if (!res.writableEnded) {
 							res.write(': heartbeat\n\n');
 						}
-					}, 20000);
+					}, 15000);
 
 					res.on('close', () => {
+						if (flushTimer) clearTimeout(flushTimer);
 						clearInterval(heartbeat);
 						unsubscribe();
 						sseConnections.delete(res);
@@ -349,12 +427,19 @@ export async function createBridgeServer(options: BridgeServerOptions = {}): Pro
 
 				// POST /api/sessions/:id/prompt
 				if (method === 'POST' && subPath === 'prompt') {
-					const body = await readJsonBody<{ content?: string }>(req);
+					const body = await readJsonBody<{ content?: string; requestId?: string }>(req);
+					const idemKey = body.requestId ? `${sessionId}:prompt:${body.requestId}` : undefined;
+					const cached = getCachedIdempotent(idemKey);
+					if (cached.hit) {
+						sendJson(res, 200, cached.payload);
+						return;
+					}
 					if (!body.content?.trim()) {
 						sendJson(res, 400, { error: 'content is required' });
 						return;
 					}
-					const result = agent.prompt(body.content);
+					const result = agent.prompt(body.content, body.requestId);
+					setCachedIdempotent(idemKey, result);
 					sendJson(res, 200, result);
 					return;
 				}
@@ -366,7 +451,14 @@ export async function createBridgeServer(options: BridgeServerOptions = {}): Pro
 						delivery?: SteerDelivery;
 						waitForTools?: boolean;
 						protectCompaction?: boolean;
+						requestId?: string;
 					}>(req);
+					const idemKey = body.requestId ? `${sessionId}:steer:${body.requestId}` : undefined;
+					const cached = getCachedIdempotent(idemKey);
+					if (cached.hit) {
+						sendJson(res, 200, cached.payload);
+						return;
+					}
 					if (!body.content?.trim()) {
 						sendJson(res, 400, { error: 'content is required' });
 						return;
@@ -374,21 +466,31 @@ export async function createBridgeServer(options: BridgeServerOptions = {}): Pro
 					const result = agent.steer(body.content, {
 						delivery: body.delivery === 'cut' ? 'cut' : 'boundary',
 						protectCompaction: body.protectCompaction,
+						requestId: body.requestId,
 						waitForTools: body.waitForTools
 					});
+					setCachedIdempotent(idemKey, result);
 					sendJson(res, 200, result);
 					return;
 				}
 
 				// POST /api/sessions/:id/queue
 				if (method === 'POST' && subPath === 'queue') {
-					const body = await readJsonBody<{ content?: string }>(req);
+					const body = await readJsonBody<{ content?: string; requestId?: string }>(req);
+					const idemKey = body.requestId ? `${sessionId}:queue:${body.requestId}` : undefined;
+					const cached = getCachedIdempotent(idemKey);
+					if (cached.hit) {
+						sendJson(res, 200, cached.payload);
+						return;
+					}
 					if (!body.content?.trim()) {
 						sendJson(res, 400, { error: 'content is required' });
 						return;
 					}
-					const item = agent.queue(body.content);
-					sendJson(res, 200, { inboxItem: item ?? null, mode: item ? 'queued' : 'started' });
+					const item = agent.queue(body.content, body.requestId);
+					const payload = { inboxItem: item ?? null, mode: item ? 'queued' : 'started' };
+					setCachedIdempotent(idemKey, payload);
+					sendJson(res, 200, payload);
 					return;
 				}
 
