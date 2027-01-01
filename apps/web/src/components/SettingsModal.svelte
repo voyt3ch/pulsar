@@ -44,14 +44,14 @@
 </script>
 
 {#if open}
-	<div class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
-		<div class="glass-panel w-full max-w-lg rounded-2xl p-5 shadow-2xl">
+	<div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
+		<div class="surface-card w-full max-w-lg rounded-2xl p-5 shadow-xl">
 			<div class="mb-4 flex items-center justify-between">
-				<h2 class="text-base font-semibold">Pulsar Settings</h2>
+				<h2 class="text-base font-semibold">Settings</h2>
 				<button
 					type="button"
 					onclick={onClose}
-					class="rounded-lg p-1 text-[var(--fg-muted)] hover:bg-white/5 hover:text-[var(--fg)]"
+					class="rounded-lg p-1 text-[var(--fg-muted)] hover:bg-[var(--bg-muted)] hover:text-[var(--fg)]"
 				>
 					<X class="h-4 w-4" />
 				</button>
@@ -60,7 +60,7 @@
 			<div class="max-h-[70vh] space-y-5 overflow-y-auto pr-1 text-xs">
 				<!-- While generating -->
 				<section class="space-y-2.5">
-					<h3 class="text-[11px] font-semibold uppercase tracking-wider text-amber-400">
+					<h3 class="text-[11px] font-semibold uppercase tracking-wider text-[var(--fg-muted)]">
 						While generating (DSH Harness)
 					</h3>
 
@@ -75,7 +75,7 @@
 							type="checkbox"
 							checked={settingsStore.value.waitForTools}
 							onchange={(e) => settingsStore.update({ waitForTools: e.currentTarget.checked })}
-							class="mt-1 h-4 w-4 accent-amber-500"
+							class="mt-1 h-4 w-4 accent-[var(--fg)]"
 						/>
 					</label>
 
@@ -90,14 +90,14 @@
 							type="checkbox"
 							checked={settingsStore.value.protectCompaction}
 							onchange={(e) => settingsStore.update({ protectCompaction: e.currentTarget.checked })}
-							class="mt-1 h-4 w-4 accent-amber-500"
+							class="mt-1 h-4 w-4 accent-[var(--fg)]"
 						/>
 					</label>
 				</section>
 
 				<!-- Engine (llama-server) -->
 				<section class="space-y-2.5">
-					<h3 class="text-[11px] font-semibold uppercase tracking-wider text-amber-400">
+					<h3 class="text-[11px] font-semibold uppercase tracking-wider text-[var(--fg-muted)]">
 						Engine (stock llama-server)
 					</h3>
 
@@ -108,7 +108,7 @@
 							type="text"
 							bind:value={llamaServerUrl}
 							placeholder="http://127.0.0.1:8080"
-							class="w-full rounded-xl border border-[var(--border)] bg-black/20 px-3 py-2 text-xs text-[var(--fg)] focus:border-amber-500/50 focus:outline-none"
+							class="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-xs text-[var(--fg)] focus:outline-none"
 						/>
 					</div>
 
@@ -119,7 +119,7 @@
 							type="text"
 							bind:value={model}
 							placeholder="Leave blank for llama-server default"
-							class="w-full rounded-xl border border-[var(--border)] bg-black/20 px-3 py-2 text-xs text-[var(--fg)] focus:border-amber-500/50 focus:outline-none"
+							class="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-xs text-[var(--fg)] focus:outline-none"
 						/>
 					</div>
 
@@ -130,7 +130,7 @@
 							rows={3}
 							bind:value={systemPrompt}
 							placeholder="Optional system instructions…"
-							class="w-full rounded-xl border border-[var(--border)] bg-black/20 px-3 py-2 text-xs text-[var(--fg)] focus:border-amber-500/50 focus:outline-none"
+							class="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-xs text-[var(--fg)] focus:outline-none"
 						></textarea>
 					</div>
 
@@ -141,13 +141,13 @@
 								Exposes <code>get_time</code>, <code>calculate</code>, and <code>delayed_echo</code> to test tool-aware steering.
 							</div>
 						</div>
-						<input type="checkbox" bind:checked={enableTools} class="mt-1 h-4 w-4 accent-amber-500" />
+						<input type="checkbox" bind:checked={enableTools} class="mt-1 h-4 w-4 accent-[var(--fg)]" />
 					</label>
 				</section>
 
 				<!-- Appearance & Effects -->
 				<section class="space-y-2.5">
-					<h3 class="text-[11px] font-semibold uppercase tracking-wider text-amber-400">
+					<h3 class="text-[11px] font-semibold uppercase tracking-wider text-[var(--fg-muted)]">
 						Appearance &amp; Effects
 					</h3>
 
@@ -158,8 +158,8 @@
 								type="button"
 								onclick={() => settingsStore.update({ theme: 'dark' })}
 								class="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 {settingsStore.value.theme === 'dark'
-									? 'bg-amber-500/20 text-amber-400'
-									: 'text-[var(--fg-muted)] hover:bg-white/5'}"
+									? 'bg-[var(--bg-muted)] text-[var(--fg)]'
+									: 'text-[var(--fg-muted)] hover:bg-[var(--bg-muted)]/50'}"
 							>
 								<Moon class="h-3.5 w-3.5" /> Dark
 							</button>
@@ -167,8 +167,8 @@
 								type="button"
 								onclick={() => settingsStore.update({ theme: 'light' })}
 								class="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 {settingsStore.value.theme === 'light'
-									? 'bg-amber-500/20 text-amber-500'
-									: 'text-[var(--fg-muted)] hover:bg-white/5'}"
+									? 'bg-[var(--bg-muted)] text-[var(--fg)]'
+									: 'text-[var(--fg-muted)] hover:bg-[var(--bg-muted)]/50'}"
 							>
 								<Sun class="h-3.5 w-3.5" /> Light
 							</button>
@@ -179,14 +179,14 @@
 						<div>
 							<div class="font-medium text-[var(--fg)]">Live steer pulse animation</div>
 							<div class="mt-0.5 text-[var(--fg-muted)]">
-								Custom JS hooks are also exposed on <code>window.PulsarEffects.register(...)</code>.
+								Custom JS hooks are exposed on <code>window.PulsarEffects.register(...)</code>.
 							</div>
 						</div>
 						<input
 							type="checkbox"
 							checked={settingsStore.value.steerPulseEffect}
 							onchange={(e) => settingsStore.update({ steerPulseEffect: e.currentTarget.checked })}
-							class="mt-1 h-4 w-4 accent-amber-500"
+							class="mt-1 h-4 w-4 accent-[var(--fg)]"
 						/>
 					</label>
 				</section>
@@ -196,7 +196,7 @@
 				<button
 					type="button"
 					onclick={onClose}
-					class="rounded-xl border border-[var(--border)] px-3.5 py-1.5 text-xs font-medium text-[var(--fg-muted)] hover:bg-white/5"
+					class="rounded-xl border border-[var(--border)] px-3.5 py-1.5 text-xs font-medium text-[var(--fg-muted)] hover:bg-[var(--bg-muted)]"
 				>
 					Cancel
 				</button>
@@ -204,7 +204,7 @@
 					type="button"
 					disabled={saving}
 					onclick={saveEngine}
-					class="rounded-xl bg-amber-500 px-4 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-amber-400 disabled:opacity-50"
+					class="rounded-xl bg-[var(--primary)] px-4 py-1.5 text-xs font-semibold text-[var(--primary-fg)] hover:opacity-90 disabled:opacity-50"
 				>
 					{saving ? 'Saving…' : 'Save'}
 				</button>

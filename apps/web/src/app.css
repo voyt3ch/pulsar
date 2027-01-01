@@ -1,35 +1,35 @@
 @import 'tailwindcss';
 
 :root {
-	--bg: #f8f9fb;
-	--bg-elevated: rgba(255, 255, 255, 0.84);
-	--bg-sidebar: #f1f3f6;
-	--bg-bubble-user: #e9ecf2;
-	--bg-bubble-assistant: transparent;
-	--fg: #14171f;
-	--fg-muted: #5d6678;
-	--border: rgba(20, 23, 31, 0.1);
-	--accent: #d97706;
-	--accent-soft: rgba(217, 119, 6, 0.12);
-	--steer-bg: rgba(245, 158, 11, 0.1);
-	--steer-border: rgba(245, 158, 11, 0.35);
-	--steer-fg: #b45309;
+	--bg: #ffffff;
+	--bg-card: #ffffff;
+	--bg-muted: #f4f4f5;
+	--bg-sidebar: #fafafa;
+	--bg-bubble-user: #f4f4f5;
+	--fg: #09090b;
+	--fg-muted: #71717a;
+	--border: #e4e4e7;
+	--primary: #18181b;
+	--primary-fg: #fafafa;
+	--steer-bg: #f4f4f5;
+	--steer-border: #d4d4d8;
+	--steer-fg: #18181b;
 }
 
 .dark {
-	--bg: #111318;
-	--bg-elevated: rgba(26, 29, 36, 0.82);
-	--bg-sidebar: #0c0e12;
-	--bg-bubble-user: #222631;
-	--bg-bubble-assistant: transparent;
-	--fg: #eceff5;
-	--fg-muted: #939db2;
-	--border: rgba(255, 255, 255, 0.09);
-	--accent: #f59e0b;
-	--accent-soft: rgba(245, 158, 11, 0.14);
-	--steer-bg: rgba(245, 158, 11, 0.11);
-	--steer-border: rgba(245, 158, 11, 0.36);
-	--steer-fg: #fbbf24;
+	--bg: #09090b;
+	--bg-card: #18181b;
+	--bg-muted: #27272a;
+	--bg-sidebar: #111113;
+	--bg-bubble-user: #27272a;
+	--fg: #fafafa;
+	--fg-muted: #a1a1aa;
+	--border: #27272a;
+	--primary: #fafafa;
+	--primary-fg: #18181b;
+	--steer-bg: #18181b;
+	--steer-border: #3f3f46;
+	--steer-fg: #e4e4e7;
 }
 
 html,
@@ -38,7 +38,8 @@ body,
 	height: 100%;
 	margin: 0;
 	font-family:
-		'Inter',
+		ui-sans-serif,
+		system-ui,
 		-apple-system,
 		BlinkMacSystemFont,
 		'Segoe UI',
@@ -46,30 +47,27 @@ body,
 		sans-serif;
 }
 
-.glass-panel {
-	background: var(--bg-elevated);
-	backdrop-filter: blur(18px);
-	-webkit-backdrop-filter: blur(18px);
+.surface-card {
+	background: var(--bg-card);
 	border: 1px solid var(--border);
 }
 
 @keyframes steer-pulse {
 	0% {
-		box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.45);
+		box-shadow: 0 0 0 0 rgba(161, 161, 170, 0.35);
 	}
 	70% {
-		box-shadow: 0 0 0 10px rgba(245, 158, 11, 0);
+		box-shadow: 0 0 0 8px rgba(161, 161, 170, 0);
 	}
 	100% {
-		box-shadow: 0 0 0 0 rgba(245, 158, 11, 0);
+		box-shadow: 0 0 0 0 rgba(161, 161, 170, 0);
 	}
 }
 
 .animate-steer-pulse {
-	animation: steer-pulse 0.8s ease-out;
+	animation: steer-pulse 0.7s ease-out;
 }
 
-/* Custom thin scrollbars */
 ::-webkit-scrollbar {
 	width: 6px;
 	height: 6px;
@@ -78,9 +76,9 @@ body,
 	background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-	background: rgba(148, 163, 184, 0.25);
+	background: rgba(161, 161, 170, 0.25);
 	border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-	background: rgba(148, 163, 184, 0.45);
+	background: rgba(161, 161, 170, 0.45);
 }

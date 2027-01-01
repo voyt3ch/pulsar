@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
-	import { Radio, Sparkles } from 'lucide-svelte';
+	import { PanelLeft } from 'lucide-svelte';
 	import type { SessionSnapshot } from '@pulsar/harness';
 	import ChatMessage from './components/ChatMessage.svelte';
 	import Composer from './components/Composer.svelte';
@@ -27,6 +27,7 @@
 		systemPrompt: '',
 		temperature: null
 	});
+	let sidebarOpen = $state(true);
 	let sseConnected = $state(false);
 	let settingsOpen = $state(false);
 	let toast = $state<string | null>(null);
@@ -182,6 +183,8 @@
 		showToast('Settings saved');
 	}
 
+	let isEmpty = $derived(!activeSession || activeSession.entries.length === 0);
+
 	onMount(() => {
 		let healthTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -216,95 +219,91 @@
 </script>
 
 <div class="flex h-full w-full overflow-hidden bg-[var(--bg)] text-[var(--fg)]">
-	<Sidebar
-		{sessions}
-		activeSessionId={activeSession?.id ?? null}
-		{health}
-		onSelect={selectSession}
-		onCreate={createNewSession}
-		onDelete={deleteSession}
-		onOpenSettings={() => (settingsOpen = true)}
-	/>
+	{#if sidebarOpen}
+		<Sidebar
+			{sessions}
+			activeSessionId={activeSession?.id ?? null}
+			{health}
+			onSelect={selectSession}
+			onCreate={createNewSession}
+			onDelete={deleteSession}
+			onOpenSettings={() => (settingsOpen = true)}
+		/>
+	{/if}
 
 	<main class="relative flex min-w-0 flex-1 flex-col">
 		<!-- Top header -->
-		<header
-			class="flex h-12 shrink-0 items-center justify-between border-b border-[var(--border)] px-5 text-xs"
-		>
+		<header class="flex h-12 shrink-0 items-center justify-between px-4 text-xs">
 			<div class="flex items-center gap-2 truncate">
-				<span class="truncate font-medium">{activeSession?.title ?? 'Pulsar'}</span>
-				{#if activeSession?.status === 'running'}
-					<span
-						class="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-400"
-					>
-						<span class="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-400"></span>
-						Live turn
-					</span>
+				<button
+					type="button"
+					onclick={() => (sidebarOpen = !sidebarOpen)}
+					title="Toggle sidebar"
+					class="rounded-lg p-1.5 text-[var(--fg-muted)] transition hover:bg-[var(--bg-muted)] hover:text-[var(--fg)]"
+				>
+					<PanelLeft class="h-4 w-4" />
+				</button>
+				{#if !isEmpty}
+					<span class="truncate font-medium text-[var(--fg)]">{activeSession?.title ?? 'New chat'}</span>
 				{/if}
 			</div>
 
 			<div class="flex items-center gap-2 text-[11px] text-[var(--fg-muted)]">
-				<span class="h-1.5 w-1.5 rounded-full {sseConnected ? 'bg-emerald-400' : 'bg-amber-400'}"></span>
-				<span>{sseConnected ? 'Bridge SSE live' : 'Reconnecting…'}</span>
+				<span class="h-1.5 w-1.5 rounded-full {sseConnected ? 'bg-emerald-500' : 'bg-zinc-500'}"></span>
+				<span>{sseConnected ? 'Connected' : 'Reconnecting…'}</span>
 			</div>
 		</header>
 
-		<!-- Messages stream -->
-		<div bind:this={messagesContainer} class="flex-1 overflow-y-auto px-4 py-6">
-			{#if !activeSession || activeSession.entries.length === 0}
-				<div class="mx-auto flex h-full max-w-2xl flex-col items-center justify-center text-center">
-					<div
-						class="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-500/15 text-amber-400 ring-1 ring-amber-500/30"
-					>
-						<Radio class="h-6 w-6" />
-					</div>
-					<h1 class="text-xl font-semibold tracking-tight">Pulsar</h1>
-					<p class="mt-2 max-w-md text-xs leading-relaxed text-[var(--fg-muted)]">
-						Llama Chat aesthetics backed by a stateful DSH-style harness. Send a live steer mid-generation
-						to redirect inside the same assistant bubble, or queue follow-ups cleanly.
-					</p>
-					<div class="mt-5 flex flex-wrap justify-center gap-2 text-[11px] text-[var(--fg-muted)]">
-						<span class="inline-flex items-center gap-1 rounded-full border border-[var(--border)] px-3 py-1">
-							<Sparkles class="h-3 w-3 text-amber-400" />
-							In-turn Live Steer
-						</span>
-						<span class="rounded-full border border-[var(--border)] px-3 py-1">Tool-safe cutAfterTools</span>
-						<span class="rounded-full border border-[var(--border)] px-3 py-1">Durable SSE reload</span>
-					</div>
+		{#if isEmpty}
+			<!-- Unmodified llama.cpp style centered welcome + composer -->
+			<div class="flex flex-1 flex-col items-center justify-center px-4 pb-16">
+				<h1 class="mb-2 text-2xl font-semibold tracking-tight text-[var(--fg)]">llama.cpp</h1>
+				<p class="mb-6 text-xs text-[var(--fg-muted)]">
+					{health?.llamaOk ? health.models[0] || 'Ready' : 'Connect llama-server in Settings'}
+				</p>
+				<div class="w-full max-w-3xl">
+					<Composer
+						isRunning={activeSession?.status === 'running'}
+						onSubmit={handleSubmit}
+						onStop={handleStop}
+					/>
 				</div>
-			{:else}
+			</div>
+		{:else}
+			<!-- Messages stream -->
+			<div bind:this={messagesContainer} class="flex-1 overflow-y-auto px-4 py-6">
 				<div class="mx-auto max-w-3xl space-y-6">
-					{#each activeSession.entries as entry (entry.id)}
+					{#each activeSession?.entries ?? [] as entry (entry.id)}
 						<ChatMessage {entry} />
 					{/each}
 				</div>
-			{/if}
-		</div>
+			</div>
+
+			<!-- Pending Inbox pills -->
+			<PendingInbox
+				items={activeSession?.inbox ?? []}
+				onEdit={handleEditInbox}
+				onRemove={handleRemoveInbox}
+				onPromote={handlePromoteInbox}
+			/>
+
+			<!-- Bottom Composer -->
+			<Composer
+				isRunning={activeSession?.status === 'running'}
+				onSubmit={handleSubmit}
+				onStop={handleStop}
+			/>
+		{/if}
 
 		<!-- Toast notification -->
 		{#if toast}
 			<div
-				class="pointer-events-none fixed top-16 right-5 z-40 rounded-xl border border-amber-500/30 bg-zinc-900/95 px-3.5 py-2 text-xs text-amber-300 shadow-lg"
+				class="surface-card pointer-events-none fixed top-14 right-5 z-40 rounded-xl px-3.5 py-2 text-xs text-[var(--fg)] shadow-lg"
 				data-testid="toast"
 			>
 				{toast}
 			</div>
 		{/if}
-
-		<!-- Pending Inbox pills -->
-		<PendingInbox
-			items={activeSession?.inbox ?? []}
-			onEdit={handleEditInbox}
-			onRemove={handleRemoveInbox}
-			onPromote={handlePromoteInbox}
-		/>
-
-		<!-- Composer -->
-		<Composer
-			isRunning={activeSession?.status === 'running'}
-			onSubmit={handleSubmit}
-			onStop={handleStop}
-		/>
 	</main>
 </div>
 

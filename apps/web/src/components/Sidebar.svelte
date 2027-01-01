@@ -1,6 +1,7 @@
 <script lang="ts">
-	import { MessageSquare, Plus, Settings, Trash2, Radio } from 'lucide-svelte';
+	import { MessageSquare, Moon, Plus, Settings, Sun, Trash2 } from 'lucide-svelte';
 	import type { BridgeHealth, SessionSummary } from '../lib/bridge-client.js';
+	import { settingsStore } from '../lib/settings.svelte.js';
 
 	interface Props {
 		sessions: SessionSummary[];
@@ -13,31 +14,26 @@
 	}
 
 	let { sessions, activeSessionId, health, onSelect, onCreate, onDelete, onOpenSettings }: Props = $props();
+
+	function toggleTheme() {
+		settingsStore.update({ theme: settingsStore.value.theme === 'dark' ? 'light' : 'dark' });
+	}
 </script>
 
 <aside
 	class="flex h-full w-64 shrink-0 flex-col border-r border-[var(--border)] bg-[var(--bg-sidebar)] select-none"
 >
-	<!-- Brand & New Chat -->
-	<div class="flex items-center justify-between px-4 py-3.5">
-		<div class="flex items-center gap-2">
-			<div
-				class="flex h-7 w-7 items-center justify-center rounded-lg bg-amber-500/15 text-amber-500 ring-1 ring-amber-500/30"
-			>
-				<Radio class="h-4 w-4" />
-			</div>
-			<div>
-				<div class="text-sm font-semibold tracking-tight">Pulsar</div>
-				<div class="text-[10px] leading-none text-[var(--fg-muted)]">DSH Harness · llama.cpp</div>
-			</div>
-		</div>
+	<!-- Header & New Chat -->
+	<div class="flex items-center justify-between px-3 py-3">
+		<span class="px-1.5 text-sm font-semibold tracking-tight text-[var(--fg)]">llama.cpp</span>
 		<button
 			type="button"
 			onclick={onCreate}
 			title="New chat"
-			class="flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border)] bg-transparent text-[var(--fg)] transition hover:bg-white/5"
+			class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg-card)] px-2.5 text-xs font-medium text-[var(--fg)] transition hover:bg-[var(--bg-muted)]"
 		>
-			<Plus class="h-4 w-4" />
+			<Plus class="h-3.5 w-3.5" />
+			<span>New</span>
 		</button>
 	</div>
 
@@ -48,25 +44,25 @@
 		{:else}
 			<div class="space-y-0.5">
 				{#each sessions as session (session.id)}
-					{@const active = session.id === activeSessionId}
 					<div
-						class="group flex items-center gap-2 rounded-lg px-2.5 py-2 text-xs transition {active
-							? 'bg-amber-500/12 text-[var(--fg)] ring-1 ring-amber-500/25'
-							: 'text-[var(--fg-muted)] hover:bg-white/5 hover:text-[var(--fg)]'}"
+						class="group flex items-center gap-2 rounded-lg px-2.5 py-2 text-xs transition {session.id ===
+						activeSessionId
+							? 'bg-[var(--bg-muted)] text-[var(--fg)]'
+							: 'text-[var(--fg-muted)] hover:bg-[var(--bg-muted)]/60 hover:text-[var(--fg)]'}"
 					>
 						<button
 							type="button"
 							onclick={() => onSelect(session.id)}
 							class="flex min-w-0 flex-1 items-center gap-2 text-left"
 						>
-							<MessageSquare class="h-3.5 w-3.5 shrink-0 opacity-70" />
+							<MessageSquare class="h-3.5 w-3.5 shrink-0 opacity-60" />
 							<span class="truncate font-medium">{session.title}</span>
 							{#if session.status === 'running'}
-								<span class="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-amber-400"></span>
+								<span class="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-[var(--fg)]"></span>
 							{/if}
 							{#if session.inboxCount > 0}
 								<span
-									class="shrink-0 rounded-full bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-medium text-amber-400"
+									class="shrink-0 rounded-full bg-[var(--border)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--fg)]"
 								>
 									{session.inboxCount}
 								</span>
@@ -86,25 +82,37 @@
 		{/if}
 	</div>
 
-	<!-- Footer: Engine status & Settings -->
-	<div class="border-t border-[var(--border)] p-3">
-		<div class="mb-2 flex items-center justify-between rounded-lg bg-black/15 px-2.5 py-1.5 text-[11px]">
-			<div class="flex items-center gap-1.5 truncate">
-				<span
-					class="h-2 w-2 shrink-0 rounded-full {health?.llamaOk ? 'bg-emerald-400' : 'bg-rose-400'}"
-				></span>
-				<span class="truncate text-[var(--fg-muted)]">
-					{health?.llamaOk ? (health.models[0] || 'llama-server connected') : 'llama-server offline'}
-				</span>
-			</div>
+	<!-- Footer -->
+	<div class="border-t border-[var(--border)] p-2.5">
+		<div class="mb-2 flex items-center gap-2 rounded-lg px-2 py-1 text-[11px] text-[var(--fg-muted)]">
+			<span
+				class="h-2 w-2 shrink-0 rounded-full {health?.llamaOk ? 'bg-emerald-500' : 'bg-zinc-500'}"
+			></span>
+			<span class="truncate">
+				{health?.llamaOk ? health.models[0] || 'llama-server connected' : 'llama-server offline'}
+			</span>
 		</div>
-		<button
-			type="button"
-			onclick={onOpenSettings}
-			class="flex w-full items-center justify-center gap-2 rounded-lg border border-[var(--border)] px-3 py-2 text-xs font-medium text-[var(--fg)] transition hover:bg-white/5"
-		>
-			<Settings class="h-3.5 w-3.5" />
-			<span>Settings</span>
-		</button>
+		<div class="flex items-center gap-1.5">
+			<button
+				type="button"
+				onclick={onOpenSettings}
+				class="flex flex-1 items-center justify-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg-card)] px-3 py-1.5 text-xs font-medium text-[var(--fg)] transition hover:bg-[var(--bg-muted)]"
+			>
+				<Settings class="h-3.5 w-3.5" />
+				<span>Settings</span>
+			</button>
+			<button
+				type="button"
+				onclick={toggleTheme}
+				title="Toggle theme"
+				class="flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--bg-card)] text-[var(--fg-muted)] transition hover:bg-[var(--bg-muted)] hover:text-[var(--fg)]"
+			>
+				{#if settingsStore.value.theme === 'dark'}
+					<Sun class="h-3.5 w-3.5" />
+				{:else}
+					<Moon class="h-3.5 w-3.5" />
+				{/if}
+			</button>
+		</div>
 	</div>
 </aside>
