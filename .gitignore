@@ -1,6 +1,12 @@
 node_modules/
 dist/
+dev-dist/
 .svelte-kit/
 .pulsar/
 *.log
 .DS_Store
+ui/apps/chat/static/pwa-*.png
+ui/apps/chat/static/maskable-icon-*.png
+ui/apps/chat/static/apple-touch-icon-*.png
+ui/apps/chat/static/apple-splash-*.png
+ui/apps/chat/static/favicon*.ico

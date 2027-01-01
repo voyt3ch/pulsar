@@ -65,6 +65,7 @@ export class PulsarAgent {
 	private readonly onPersist?: (snapshot: SessionSnapshot) => void;
 
 	private entries: ChatEntry[];
+	private baseHistory: ApiMessage[] | null = null;
 	private readonly inbox: DurableInbox;
 	private readonly listeners = new Set<EventListener>();
 
@@ -267,6 +268,54 @@ export class PulsarAgent {
 		this.cutAfterTools = false;
 		this.turnController?.abort(new Error('TURN_STOPPED'));
 		this.attemptController?.abort(new Error('TURN_STOPPED'));
+	}
+
+	/**
+	 * Start a single DSH-steerable assistant turn from an explicit OpenAI `ApiMessage[]` history
+	 * (used by external UIs like llama-chat that manage their own conversation DB/branching).
+	 */
+	runFromMessages(
+		messages: ApiMessage[],
+		options: { model?: string; temperature?: number; maxTokens?: number } = {}
+	): string {
+		if (this.running) {
+			this.stop();
+		}
+		this.inbox.clear();
+		this.baseHistory = structuredClone(messages);
+		this.entries = [];
+		if (options.model !== undefined) this.model = options.model;
+		if (options.temperature !== undefined) this.temperature = options.temperature;
+		if (options.maxTokens !== undefined) this.maxTokens = options.maxTokens;
+
+		const assistantEntry: Extract<ChatEntry, { role: 'assistant' }> = {
+			createdAt: Date.now(),
+			id: `turn-${randomUUID().slice(0, 8)}`,
+			role: 'assistant',
+			segments: [],
+			status: 'running'
+		};
+		this.entries.push(assistantEntry);
+
+		this.running = true;
+		this.cutAfterTools = false;
+		this.executingToolCallId = null;
+		this.turnController = new AbortController();
+
+		this.emit({
+			entry: structuredClone(assistantEntry),
+			turnId: assistantEntry.id,
+			type: 'turn_start'
+		});
+
+		const runPromise = this.runTurnLoop(assistantEntry).finally(() => {
+			if (this.activeTurnPromise === runPromise) {
+				this.activeTurnPromise = null;
+			}
+		});
+		this.activeTurnPromise = runPromise;
+
+		return assistantEntry.id;
 	}
 
 	/**
@@ -630,7 +679,9 @@ export class PulsarAgent {
 	buildApiMessages(): ApiMessage[] {
 		const messages: ApiMessage[] = [];
 
-		if (this.systemPrompt?.trim()) {
+		if (this.baseHistory) {
+			messages.push(...structuredClone(this.baseHistory));
+		} else if (this.systemPrompt?.trim()) {
 			messages.push({ content: this.systemPrompt.trim(), role: 'system' });
 		}
 

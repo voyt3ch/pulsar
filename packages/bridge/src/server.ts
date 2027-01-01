@@ -142,7 +142,7 @@ export async function createBridgeServer(options: BridgeServerOptions = {}): Pro
 		}
 
 		const urlObj = new URL(req.url ?? '/', `http://${req.headers.host ?? '127.0.0.1'}`);
-		const pathname = urlObj.pathname;
+		const pathname = urlObj.pathname.replace(/^\/api\/pulsar(?=\/|$)/, '/api');
 		const method = req.method ?? 'GET';
 
 		try {
@@ -244,6 +244,45 @@ export async function createBridgeServer(options: BridgeServerOptions = {}): Pro
 					agent.updateConfig({ title: body.title.trim() });
 				}
 				sendJson(res, 201, { snapshot: agent.snapshot() });
+				return;
+			}
+
+			// POST /api/turns — start a DSH-steerable turn from an explicit ApiMessage[] history (e.g. llama-chat)
+			if (method === 'POST' && pathname === '/api/turns') {
+				const body = await readJsonBody<{
+					sessionId?: string;
+					messages?: import('@pulsar/harness').ApiMessage[];
+					model?: string;
+					temperature?: number;
+					maxTokens?: number;
+				}>(req);
+				if (!Array.isArray(body.messages) || body.messages.length === 0) {
+					sendJson(res, 400, { error: 'messages array is required' });
+					return;
+				}
+				let agent = body.sessionId ? agents.get(body.sessionId) : undefined;
+				if (!agent) {
+					agent = createAgent(
+						body.sessionId
+							? {
+									createdAt: Date.now(),
+									entries: [],
+									executingToolCallId: null,
+									id: body.sessionId,
+									inbox: [],
+									status: 'idle',
+									title: 'Llama Chat',
+									updatedAt: Date.now()
+								}
+							: undefined
+					);
+				}
+				const turnId = agent.runFromMessages(body.messages, {
+					maxTokens: body.maxTokens,
+					model: body.model,
+					temperature: body.temperature
+				});
+				sendJson(res, 200, { sessionId: agent.id, turnId });
 				return;
 			}
 
