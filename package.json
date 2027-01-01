@@ -1,0 +1,25 @@
+{
+	"name": "pulsar",
+	"private": true,
+	"version": "0.1.0",
+	"description": "Pulsar: Svelte 5 Llama-style UI → Bridge → Stateful Agent Harness (DSH steer/queue) → llama.cpp",
+	"type": "module",
+	"workspaces": [
+		"packages/*",
+		"apps/*"
+	],
+	"scripts": {
+		"dev": "concurrently -n bridge,web -c cyan,magenta \"npm run dev -w @pulsar/bridge\" \"npm run dev -w @pulsar/web\"",
+		"dev:bridge": "npm run dev -w @pulsar/bridge",
+		"dev:web": "npm run dev -w @pulsar/web",
+		"build": "npm run build -w @pulsar/harness && npm run build -w @pulsar/bridge && npm run build -w @pulsar/web",
+		"test": "npm test -w @pulsar/harness && npm test -w @pulsar/bridge"
+	},
+	"devDependencies": {
+		"@types/node": "^26.6.12",
+		"concurrently": "^9.1.2",
+		"tsx": "^4.19.3",
+		"typescript": "^5.8.2",
+		"vitest": "^3.1.1"
+	}
+}
