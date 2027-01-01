@@ -251,4 +251,37 @@ describe('PulsarAgent', () => {
 		expect(assistant.status).toBe('stopped');
 		expect(snap.inbox).toHaveLength(1);
 	});
+
+	it('live steer during reasoning-only phase always includes content string on assistant ApiMessage', async () => {
+		const seenRequests: ApiMessage[][] = [];
+		const mockClient: ModelClient = {
+			async *stream({ messages, signal }): AsyncIterable<ModelStreamEvent> {
+				seenRequests.push(structuredClone(messages));
+				if (seenRequests.length === 1) {
+					yield { delta: 'Thinking deeply about this...', type: 'reasoning' };
+					await sleep(80, signal);
+					if (signal.aborted) return;
+					yield { delta: 'Final text', type: 'text' };
+					yield { reason: 'stop', type: 'finish' };
+					return;
+				}
+				yield { delta: 'Steered after reasoning!', type: 'text' };
+				yield { reason: 'stop', type: 'finish' };
+			}
+		};
+
+		const agent = new PulsarAgent({ modelClient: mockClient });
+		agent.prompt('Solve puzzle');
+		await sleep(20);
+		agent.steer('Skip reasoning and answer directly', { delivery: 'cut' });
+		await agent.waitUntilIdle();
+
+		expect(seenRequests).toHaveLength(2);
+		const assistantMsg = seenRequests[1][1];
+		expect(assistantMsg.role).toBe('assistant');
+		if (assistantMsg.role === 'assistant') {
+			expect(assistantMsg.content).toBe('');
+			expect(assistantMsg.reasoning_content).toBe('Thinking deeply about this...');
+		}
+	});
 });

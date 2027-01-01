@@ -649,7 +649,7 @@ export class PulsarAgent {
 			const flushAssistantBlock = () => {
 				if (pendingText || pendingReasoning || pendingToolCalls.length > 0) {
 					const msg: Extract<ApiMessage, { role: 'assistant' }> = { role: 'assistant' };
-					if (pendingText) msg.content = pendingText;
+					if (pendingText || pendingToolCalls.length === 0) msg.content = pendingText;
 					if (pendingReasoning) msg.reasoning_content = pendingReasoning;
 					if (pendingToolCalls.length > 0) msg.tool_calls = pendingToolCalls;
 					messages.push(msg);
